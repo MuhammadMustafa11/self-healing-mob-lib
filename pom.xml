@@ -5,11 +5,11 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.fawry</groupId>
-    <artifactId>self-healing-lib</artifactId>
+    <artifactId>self-healing-mob-lib</artifactId>
     <version>1.6.5</version>
     <packaging>jar</packaging>
 
-    <name>self-healing-lib</name>
+    <name>self-healing-mob-lib</name>
     <description>Custom self-healing library for Selenium/Appium automation</description>
 
     <properties>
