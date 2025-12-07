@@ -6,7 +6,7 @@
 
     <groupId>com.fawry</groupId>
     <artifactId>self-healing-mob-lib</artifactId>
-    <version>1.6.6</version>
+    <version>1.6.8</version>
     <packaging>jar</packaging>
 
     <name>self-healing-mob-lib</name>
@@ -19,23 +19,23 @@
     </properties>
 
     <dependencies>
+        <!-- Jackson -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-core</artifactId>
             <version>2.17.0</version>
         </dependency>
-
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-annotations</artifactId>
             <version>2.17.0</version>
         </dependency>
-
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
             <version>2.17.0</version>
         </dependency>
+
         <dependency>
             <groupId>com.googlecode.json-simple</groupId>
             <artifactId>json-simple</artifactId>
@@ -61,7 +61,7 @@
             <version>9.2.0</version>
         </dependency>
 
-        <!-- Logging (Log4j with SLF4J bridge) -->
+        <!-- Logging -->
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-api</artifactId>
@@ -89,6 +89,7 @@
 
     <build>
         <plugins>
+            <!-- Java Compiler -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
@@ -99,6 +100,7 @@
                 </configuration>
             </plugin>
 
+            <!-- JAR Plugin -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
@@ -112,15 +114,22 @@
                     </archive>
                 </configuration>
             </plugin>
+
+            <!-- Deploy plugin -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-deploy-plugin</artifactId>
+                <version>3.1.2</version>
+            </plugin>
         </plugins>
     </build>
 
-    <!-- ✅ GitLab Maven Registry </project> -->
+    <!-- GitLab Maven Registry -->
     <distributionManagement>
         <repository>
-            <id>github</id>
-            <name>GitHub Packages</name>
-            <url>https://maven.pkg.github.com/MuhammadMoustafa1/self-healing-mob-lib</url>
+            <id>gitlab</id>
+            <url>https://gitlab.fawry.io/api/v4/projects/1548/packages/maven</url>
         </repository>
     </distributionManagement>
+
 </project>
