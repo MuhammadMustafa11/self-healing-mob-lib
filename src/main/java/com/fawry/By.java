@@ -35,6 +35,38 @@ public class By extends org.openqa.selenium.By {
         driver = appiumDriver;
     }
 
+    /**
+     * Extract WebDriver from SearchContext for use in WebDriverWait
+     */
+    private WebDriver getWebDriverFromContext(SearchContext context) {
+        // If context is already a WebDriver, use it directly
+        if (context instanceof WebDriver) {
+            return (WebDriver) context;
+        }
+
+        // If context is a WebElement, try to get the driver from it
+        if (context instanceof WebElement) {
+            try {
+                // Try to get the driver from the WebElement's parent
+                WebElement element = (WebElement) context;
+                // For Appium, we can try to get the driver through the element's parent
+                // This is a fallback approach
+            } catch (Exception e) {
+                // Ignore
+            }
+        }
+
+        // Fallback to static driver if available
+        if (driver != null) {
+            return driver;
+        }
+
+        // Last resort: try to get driver from the context's root
+        // This works when context is a WebElement and we need its parent WebDriver
+        throw new IllegalStateException("Cannot extract WebDriver from SearchContext. " +
+                "Either pass a WebDriver as context or call By.setDriver() before using By locators.");
+    }
+
     @Override
     public WebElement findElement(SearchContext context) {
         String locatorKey = this.originalBy.toString();
@@ -42,14 +74,15 @@ public class By extends org.openqa.selenium.By {
             return this.originalBy.findElement(context);
         }
         try {
-
-
             if (healedCache.containsKey(locatorKey)) {
                 return healedCache.get(locatorKey).findElement(context);
             }
 
+            // Get WebDriver from context for WebDriverWait
+            WebDriver webDriver = getWebDriverFromContext(context);
+
             // Normal explicit wait before triggering healing
-            WebDriverWait wait = new WebDriverWait(driver, DEFAULT_WAIT);
+            WebDriverWait wait = new WebDriverWait(webDriver, DEFAULT_WAIT);
             return wait.until(ExpectedConditions.presenceOfElementLocated(this.originalBy));
 
         } catch (TimeoutException | InvalidElementStateException | NoSuchElementException e) {
@@ -57,12 +90,13 @@ public class By extends org.openqa.selenium.By {
             Log.info("🔁 Attempting healing...");
 
             // Trigger healing process after normal wait timeout
-            org.openqa.selenium.By healedBy = this.healLocator(locatorKey);
+            org.openqa.selenium.By healedBy = this.healLocator(locatorKey, context);
             if (healedBy != null) {
                 healedCache.put(locatorKey, healedBy);
                 Log.info("✅ Healing successful. Cached healed locator: " + healedBy);
 
-                WebDriverWait wait = new WebDriverWait(driver, DEFAULT_WAIT);
+                WebDriver webDriver = getWebDriverFromContext(context);
+                WebDriverWait wait = new WebDriverWait(webDriver, DEFAULT_WAIT);
                 return wait.until(ExpectedConditions.presenceOfElementLocated(healedBy));
             }
 
@@ -77,25 +111,25 @@ public class By extends org.openqa.selenium.By {
             return this.originalBy.findElements(context);
         }
         try {
-
-
             if (healedCache.containsKey(locatorKey)) {
                 return healedCache.get(locatorKey).findElements(context);
             }
 
-            WebDriverWait wait = new WebDriverWait(driver, DEFAULT_WAIT);
+            WebDriver webDriver = getWebDriverFromContext(context);
+            WebDriverWait wait = new WebDriverWait(webDriver, DEFAULT_WAIT);
             return wait.until(ExpectedConditions.presenceOfAllElementsLocatedBy(this.originalBy));
 
         } catch (TimeoutException | InvalidElementStateException | NoSuchElementException e) {
             Log.info("⚠️ Elements not found after wait for locator: " + locatorKey);
             Log.info("🔁 Attempting healing...");
 
-            org.openqa.selenium.By healedBy = this.healLocator(locatorKey);
+            org.openqa.selenium.By healedBy = this.healLocator(locatorKey, context);
             if (healedBy != null) {
                 healedCache.put(locatorKey, healedBy);
                 Log.info("✅ Healing successful for elements. Cached healed locator: " + healedBy);
 
-                WebDriverWait wait = new WebDriverWait(driver, DEFAULT_WAIT);
+                WebDriver webDriver = getWebDriverFromContext(context);
+                WebDriverWait wait = new WebDriverWait(webDriver, DEFAULT_WAIT);
                 return wait.until(ExpectedConditions.presenceOfAllElementsLocatedBy(healedBy));
             }
 
@@ -106,11 +140,27 @@ public class By extends org.openqa.selenium.By {
     /**
      * Heal locator using AIIntegrationService
      */
-    private org.openqa.selenium.By healLocator(String rawLocator) {
+    private org.openqa.selenium.By healLocator(String rawLocator, SearchContext context) {
         try {
-            if (driver == null) {
-                Log.info("❌ AppiumDriver not set. Cannot capture XML for healing.");
-                return null;
+            // Get driver from context for healing
+            AppiumDriver driverForHealing = null;
+
+            if (context instanceof AppiumDriver) {
+                driverForHealing = (AppiumDriver) context;
+            } else if (context instanceof WebElement) {
+                // Try to get driver from static field or throw error
+                if (driver == null) {
+                    Log.info("❌ AppiumDriver not set. Cannot capture XML for healing.");
+                    return null;
+                }
+                driverForHealing = driver;
+            } else {
+                // Fallback to static driver
+                if (driver == null) {
+                    Log.info("❌ AppiumDriver not set. Cannot capture XML for healing.");
+                    return null;
+                }
+                driverForHealing = driver;
             }
 
             Log.info("🤖 Healing locator: " + rawLocator);
@@ -128,7 +178,7 @@ public class By extends org.openqa.selenium.By {
 
             // Generate XML snapshot
             XmlGenerator xmlGenerator = new XmlGenerator();
-            xmlGenerator.setDriver(driver);
+            xmlGenerator.setDriver(driverForHealing);
             xmlGenerator.clearXmlSnapshotsDirectory();
             xmlGenerator.generatePageXML();
 
