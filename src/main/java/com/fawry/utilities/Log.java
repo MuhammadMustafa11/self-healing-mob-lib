@@ -2,8 +2,6 @@ package com.fawry.utilities;
 
 import java.util.logging.*;
 
-import java.util.logging.*;
-
 public class Log {
 
     private static final Logger LOGGER = Logger.getLogger(Log.class.getName());

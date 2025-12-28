@@ -6,7 +6,7 @@
 
     <groupId>com.fawry</groupId>
     <artifactId>self-healing-mob-lib</artifactId>
-    <version>1.6.9</version>
+    <version>1.7.0</version>
     <packaging>jar</packaging>
 
     <name>self-healing-mob-lib</name>

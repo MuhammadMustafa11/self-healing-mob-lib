@@ -14,14 +14,23 @@ public class By extends org.openqa.selenium.By {
 
     private static AppiumDriver driver;
     private final org.openqa.selenium.By originalBy;
+    private final String variableName;
     private static final Map<String, org.openqa.selenium.By> healedCache = new ConcurrentHashMap<>();
+    private static final ThreadLocal<String> currentVariableName = new ThreadLocal<>();
     private static final Duration DEFAULT_WAIT = Duration.ofSeconds(10);
 
     private By(org.openqa.selenium.By by) {
         this.originalBy = by;
+        this.variableName = currentVariableName.get();
+        currentVariableName.remove(); // Clear after use
     }
 
-    // Factory methods
+    private By(org.openqa.selenium.By by, String variableName) {
+        this.originalBy = by;
+        this.variableName = variableName;
+    }
+
+    // Standard factory methods
     public static By xpath(String xpath) { return new By(org.openqa.selenium.By.xpath(xpath)); }
     public static By id(String id) { return new By(org.openqa.selenium.By.id(id)); }
     public static By name(String name) { return new By(org.openqa.selenium.By.name(name)); }
@@ -30,6 +39,33 @@ public class By extends org.openqa.selenium.By {
     public static By tagName(String tagName) { return new By(org.openqa.selenium.By.tagName(tagName)); }
     public static By linkText(String linkText) { return new By(org.openqa.selenium.By.linkText(linkText)); }
     public static By partialLinkText(String partialLinkText) { return new By(org.openqa.selenium.By.partialLinkText(partialLinkText)); }
+
+    // Factory methods with variable name
+    public static By xpath(String variableName, String xpath) { return new By(org.openqa.selenium.By.xpath(xpath), variableName); }
+    public static By id(String variableName, String id) { return new By(org.openqa.selenium.By.id(id), variableName); }
+    public static By name(String variableName, String name) { return new By(org.openqa.selenium.By.name(name), variableName); }
+    public static By cssSelector(String variableName, String selector) { return new By(org.openqa.selenium.By.cssSelector(selector), variableName); }
+    public static By className(String variableName, String className) { return new By(org.openqa.selenium.By.className(className), variableName); }
+    public static By tagName(String variableName, String tagName) { return new By(org.openqa.selenium.By.tagName(tagName), variableName); }
+    public static By linkText(String variableName, String linkText) { return new By(org.openqa.selenium.By.linkText(linkText), variableName); }
+    public static By partialLinkText(String variableName, String partialLinkText) { return new By(org.openqa.selenium.By.partialLinkText(partialLinkText), variableName); }
+
+    // Named locator builder
+    public static NamedByBuilder named(String variableName) {
+        return new NamedByBuilder(variableName);
+    }
+
+    // Set variable name for next locator creation
+    public static void setVariableName(String variableName) {
+        currentVariableName.set(variableName);
+    }
+
+    // Clear healed locators cache
+    public static void clearHealedLocatorsCache() {
+        LocatorCache.clearCache();
+        healedCache.clear();
+        Log.info("🗑️ Cleared all healed locators cache (in-memory and JSON)");
+    }
 
     public static void setDriver(AppiumDriver appiumDriver) {
         driver = appiumDriver;
@@ -47,8 +83,6 @@ public class By extends org.openqa.selenium.By {
         // If context is a WebElement, try to get the driver from it
         if (context instanceof WebElement) {
             try {
-                // Try to get the driver from the WebElement's parent
-                WebElement element = (WebElement) context;
                 // For Appium, we can try to get the driver through the element's parent
                 // This is a fallback approach
             } catch (Exception e) {
@@ -73,26 +107,46 @@ public class By extends org.openqa.selenium.By {
         if (!HealingContext.isHealingEnabled()) {
             return this.originalBy.findElement(context);
         }
+
+        // Step 1: Check in-memory cache
+        if (healedCache.containsKey(locatorKey)) {
+            Log.info("✅ In-memory cache hit for: " + locatorKey);
+            return healedCache.get(locatorKey).findElement(context);
+        }
+
+        // Step 2: Check JSON file cache
+        org.openqa.selenium.By cachedBy = null;
+        if (this.variableName != null && !this.variableName.isEmpty()) {
+            cachedBy = LocatorCache.lookupByVariableName(this.variableName);
+        }
+        if (cachedBy == null) {
+            cachedBy = LocatorCache.lookupByOriginalLocator(locatorKey);
+        }
+        if (cachedBy != null) {
+            // Load into in-memory cache
+            healedCache.put(locatorKey, cachedBy);
+            Log.info("✅ JSON cache hit, loaded to memory: " + locatorKey);
+            return cachedBy.findElement(context);
+        }
+
+        // Step 3: Try original locator
         try {
-            if (healedCache.containsKey(locatorKey)) {
-                return healedCache.get(locatorKey).findElement(context);
-            }
-
-            // Get WebDriver from context for WebDriverWait
             WebDriver webDriver = getWebDriverFromContext(context);
-
-            // Normal explicit wait before triggering healing
             WebDriverWait wait = new WebDriverWait(webDriver, DEFAULT_WAIT);
-            return wait.until(ExpectedConditions.presenceOfElementLocated(this.originalBy));
-
+            WebElement element = wait.until(ExpectedConditions.presenceOfElementLocated(this.originalBy));
+            Log.info("✅ Original locator worked: " + locatorKey);
+            return element;
         } catch (TimeoutException | InvalidElementStateException | NoSuchElementException e) {
             Log.info("⚠️ Element not found after wait for locator: " + locatorKey);
             Log.info("🔁 Attempting healing...");
 
-            // Trigger healing process after normal wait timeout
+            // Step 4: Trigger healing process
             org.openqa.selenium.By healedBy = this.healLocator(locatorKey, context);
             if (healedBy != null) {
+                // Save to in-memory cache
                 healedCache.put(locatorKey, healedBy);
+                // Save to JSON cache
+                LocatorCache.saveHealedLocator(this.variableName, locatorKey, healedBy);
                 Log.info("✅ Healing successful. Cached healed locator: " + healedBy);
 
                 WebDriver webDriver = getWebDriverFromContext(context);
@@ -110,30 +164,57 @@ public class By extends org.openqa.selenium.By {
         if (!HealingContext.isHealingEnabled()) {
             return this.originalBy.findElements(context);
         }
-        try {
-            if (healedCache.containsKey(locatorKey)) {
-                return healedCache.get(locatorKey).findElements(context);
-            }
 
+        // Step 1: Check in-memory cache
+        if (healedCache.containsKey(locatorKey)) {
+            Log.info("✅ In-memory cache hit for elements: " + locatorKey);
+            return healedCache.get(locatorKey).findElements(context);
+        }
+
+        // Step 2: Check JSON file cache
+        org.openqa.selenium.By cachedBy = null;
+        if (this.variableName != null && !this.variableName.isEmpty()) {
+            cachedBy = LocatorCache.lookupByVariableName(this.variableName);
+        }
+        if (cachedBy == null) {
+            cachedBy = LocatorCache.lookupByOriginalLocator(locatorKey);
+        }
+        if (cachedBy != null) {
+            // Load into in-memory cache
+            healedCache.put(locatorKey, cachedBy);
+            Log.info("✅ JSON cache hit for elements, loaded to memory: " + locatorKey);
+            return cachedBy.findElements(context);
+        }
+
+        // Step 3: Try original locator
+        try {
             WebDriver webDriver = getWebDriverFromContext(context);
             WebDriverWait wait = new WebDriverWait(webDriver, DEFAULT_WAIT);
-            return wait.until(ExpectedConditions.presenceOfAllElementsLocatedBy(this.originalBy));
-
+            List<WebElement> elements = wait.until(ExpectedConditions.presenceOfAllElementsLocatedBy(this.originalBy));
+            Log.info("✅ Original locator worked for elements: " + locatorKey);
+            return elements;
         } catch (TimeoutException | InvalidElementStateException | NoSuchElementException e) {
-            Log.info("⚠️ Elements not found after wait for locator: " + locatorKey);
-            Log.info("🔁 Attempting healing...");
+            // For findElements, return empty list if timeout (don't throw exception)
+            List<WebElement> elements = this.originalBy.findElements(context);
+            if (elements.isEmpty()) {
+                Log.info("⚠️ Elements not found after wait for locator: " + locatorKey);
+                Log.info("🔁 Attempting healing...");
 
-            org.openqa.selenium.By healedBy = this.healLocator(locatorKey, context);
-            if (healedBy != null) {
-                healedCache.put(locatorKey, healedBy);
-                Log.info("✅ Healing successful for elements. Cached healed locator: " + healedBy);
+                // Step 4: Trigger healing process
+                org.openqa.selenium.By healedBy = this.healLocator(locatorKey, context);
+                if (healedBy != null) {
+                    // Save to in-memory cache
+                    healedCache.put(locatorKey, healedBy);
+                    // Save to JSON cache
+                    LocatorCache.saveHealedLocator(this.variableName, locatorKey, healedBy);
+                    Log.info("✅ Healing successful for elements. Cached healed locator: " + healedBy);
 
-                WebDriver webDriver = getWebDriverFromContext(context);
-                WebDriverWait wait = new WebDriverWait(webDriver, DEFAULT_WAIT);
-                return wait.until(ExpectedConditions.presenceOfAllElementsLocatedBy(healedBy));
+                    WebDriver webDriver = getWebDriverFromContext(context);
+                    WebDriverWait wait = new WebDriverWait(webDriver, DEFAULT_WAIT);
+                    return wait.until(ExpectedConditions.presenceOfAllElementsLocatedBy(healedBy));
+                }
             }
-
-            throw new NoSuchElementException("❌ Failed to heal elements for locator: " + locatorKey, e);
+            return elements;
         }
     }
 
@@ -221,5 +302,48 @@ public class By extends org.openqa.selenium.By {
     @Override
     public String toString() {
         return "ByHealable(" + this.originalBy.toString() + ")";
+    }
+
+    /**
+     * Builder class for creating named locators
+     */
+    public static class NamedByBuilder {
+        private final String variableName;
+
+        public NamedByBuilder(String variableName) {
+            this.variableName = variableName;
+        }
+
+        public By xpath(String xpath) {
+            return new By(org.openqa.selenium.By.xpath(xpath), variableName);
+        }
+
+        public By id(String id) {
+            return new By(org.openqa.selenium.By.id(id), variableName);
+        }
+
+        public By name(String name) {
+            return new By(org.openqa.selenium.By.name(name), variableName);
+        }
+
+        public By cssSelector(String selector) {
+            return new By(org.openqa.selenium.By.cssSelector(selector), variableName);
+        }
+
+        public By className(String className) {
+            return new By(org.openqa.selenium.By.className(className), variableName);
+        }
+
+        public By tagName(String tagName) {
+            return new By(org.openqa.selenium.By.tagName(tagName), variableName);
+        }
+
+        public By linkText(String linkText) {
+            return new By(org.openqa.selenium.By.linkText(linkText), variableName);
+        }
+
+        public By partialLinkText(String partialLinkText) {
+            return new By(org.openqa.selenium.By.partialLinkText(partialLinkText), variableName);
+        }
     }
 }

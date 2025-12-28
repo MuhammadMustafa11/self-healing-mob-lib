@@ -13,8 +13,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.MediaType;
@@ -153,8 +151,43 @@ public class AIIntegrationService {
     }
 
     public String autoAnalyzeAndFix(String damagedLocator) {
-        String timestamp = LocalDateTime.now().format(FILE_TIMESTAMP_FORMAT);
-        String xmlSnapshotPath = "xml_snapshots/snapshot_" + timestamp + ".xml";
+        // Find the latest XML snapshot file
+        String xmlSnapshotPath = findLatestXmlSnapshot();
+        if (xmlSnapshotPath == null) {
+            Log.info("⚠️ No XML snapshot found. Using default path.");
+            String timestamp = LocalDateTime.now().format(FILE_TIMESTAMP_FORMAT);
+            xmlSnapshotPath = "xml_snapshots/snapshot_" + timestamp + ".xml";
+        }
         return analyzeAndGenerateXPaths(damagedLocator, xmlSnapshotPath);
+    }
+
+    /**
+     * Find the latest XML snapshot file in xml_snapshots directory
+     */
+    private String findLatestXmlSnapshot() {
+        try {
+            Path xmlDir = Paths.get("xml_snapshots");
+            if (!Files.exists(xmlDir) || !Files.isDirectory(xmlDir)) {
+                return null;
+            }
+
+            // Find the most recently modified XML file
+            try (var stream = Files.list(xmlDir)) {
+                return stream
+                        .filter(path -> Files.isRegularFile(path) && path.toString().endsWith(".xml"))
+                        .max((p1, p2) -> {
+                            try {
+                                return Files.getLastModifiedTime(p1).compareTo(Files.getLastModifiedTime(p2));
+                            } catch (IOException e) {
+                                return 0;
+                            }
+                        })
+                        .map(path -> path.toAbsolutePath().toString())
+                        .orElse(null);
+            }
+        } catch (IOException e) {
+            Log.error("Failed to find latest XML snapshot", e);
+            return null;
+        }
     }
 }
